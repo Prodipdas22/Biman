@@ -97,7 +97,7 @@
 <body>
 
   <div class="header">
-    <strong>✈️ SKYCOIN CRASH</strong>
+    <strong>✈️ BIMAN CRASH</strong>
     <div>
       <span class="coin-badge">🪙 <span id="coins">50</span> Coins</span>
       <button id="refillBtn" style="display:none; padding:6px 10px; font-size:12px; margin-left:6px;" onclick="claimFreeCoins()">+50 Free</button>
@@ -123,7 +123,7 @@
       localStorage.setItem('skycoin_player_id', playerId);
     }
 
-    const ws = new WebSocket('ws://localhost:8080');
+    const ws = new WebSocket('https://biman.onrender.com/');
     const canvas = document.getElementById('gameCanvas');
     const ctx = canvas.getContext('2d');
 
