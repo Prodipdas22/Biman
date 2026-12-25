@@ -1,0 +1,259 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SkyCoin Crash</title>
+  <style>
+    body {
+      font-family: system-ui, sans-serif;
+      background: #0f172a;
+      color: #f8fafc;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      margin: 0;
+      padding: 20px;
+    }
+    .header {
+      width: 100%;
+      max-width: 600px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      background: #1e293b;
+      padding: 12px 20px;
+      border-radius: 12px;
+      margin-bottom: 12px;
+      box-sizing: border-box;
+    }
+    .coin-badge {
+      background: #f59e0b;
+      color: #0f172a;
+      font-weight: 800;
+      padding: 6px 14px;
+      border-radius: 20px;
+    }
+    .history {
+      width: 100%;
+      max-width: 600px;
+      display: flex;
+      gap: 8px;
+      margin-bottom: 12px;
+      overflow-x: auto;
+    }
+    .hist-pill {
+      background: #1e293b;
+      padding: 4px 10px;
+      border-radius: 12px;
+      font-size: 13px;
+      font-weight: bold;
+    }
+    canvas {
+      background: #020617;
+      border: 2px solid #334155;
+      border-radius: 14px;
+      width: 100%;
+      max-width: 600px;
+      height: 300px;
+    }
+    .controls {
+      width: 100%;
+      max-width: 600px;
+      background: #1e293b;
+      padding: 16px;
+      border-radius: 12px;
+      margin-top: 12px;
+      display: flex;
+      gap: 12px;
+      box-sizing: border-box;
+    }
+    input {
+      width: 120px;
+      padding: 12px;
+      font-size: 18px;
+      border-radius: 8px;
+      border: none;
+      background: #0f172a;
+      color: white;
+      font-weight: bold;
+    }
+    button {
+      flex: 1;
+      padding: 14px;
+      font-size: 18px;
+      font-weight: 800;
+      border: none;
+      border-radius: 8px;
+      cursor: pointer;
+      transition: 0.15s;
+    }
+    .btn-bet { background: #22c55e; color: #052e16; }
+    .btn-cashout { background: #f59e0b; color: #451a03; }
+    .btn-disabled { background: #475569; color: #94a3b8; cursor: not-allowed; }
+    .status-msg { margin-top: 10px; font-weight: 600; color: #38bdf8; min-height: 24px; }
+  </style>
+</head>
+<body>
+
+  <div class="header">
+    <strong>✈️ SKYCOIN CRASH</strong>
+    <div>
+      <span class="coin-badge">🪙 <span id="coins">50</span> Coins</span>
+      <button id="refillBtn" style="display:none; padding:6px 10px; font-size:12px; margin-left:6px;" onclick="claimFreeCoins()">+50 Free</button>
+    </div>
+  </div>
+
+  <div class="history" id="history"></div>
+
+  <canvas id="gameCanvas" width="600" height="300"></canvas>
+
+  <div class="controls">
+    <input type="number" id="betInput" value="10" min="1" max="50" />
+    <button id="actionBtn" class="btn-bet" onclick="handleAction()">BET 10 COINS</button>
+  </div>
+
+  <div class="status-msg" id="statusMsg">Connecting to server...</div>
+
+  <script>
+    // Generate persistent player ID so 50 starting coins are remembered
+    let playerId = localStorage.getItem('skycoin_player_id');
+    if (!playerId) {
+      playerId = 'player_' + Math.random().toString(36).substring(2, 10);
+      localStorage.setItem('skycoin_player_id', playerId);
+    }
+
+    const ws = new WebSocket('ws://localhost:8080');
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+
+    let myCoins = 50;
+    let activeBet = 0;
+    let hasCashedOut = false;
+    let currentState = { phase: 'WAITING', multiplier: 1.00, timeLeft: 5, history: [] };
+
+    ws.onopen = () => {
+      ws.send(JSON.stringify({ type: 'JOIN', playerId }));
+      document.getElementById('statusMsg').innerText = 'Connected! You received 50 starting coins.';
+    };
+
+    ws.onmessage = (event) => {
+      const data = JSON.parse(event.data);
+
+      if (data.type === 'INIT') {
+        myCoins = data.coins;
+        currentState = data.gameState;
+      }
+      if (data.type === 'BALANCE') {
+        myCoins = data.coins;
+        activeBet = data.activeBet;
+        hasCashedOut = false;
+        document.getElementById('statusMsg').innerText = activeBet > 0 ? `Bet placed: ${activeBet} coins!` : '50 free coins added!';
+      }
+      if (data.type === 'CASHED_OUT') {
+        myCoins = data.coins;
+        hasCashedOut = true;
+        document.getElementById('statusMsg').innerText = `🎉 Cashed out at ${data.multiplier}x! Won +${data.winAmount} coins!`;
+      }
+      if (data.type === 'TICK' || data.type === 'CRASH') {
+        if (data.gameState.phase === 'WAITING' && currentState.phase !== 'WAITING') {
+          activeBet = 0;
+          hasCashedOut = false;
+        }
+        currentState = data.gameState;
+      }
+
+      updateUI();
+      drawCanvas();
+    };
+
+    function handleAction() {
+      const betVal = Number(document.getElementById('betInput').value);
+      if (currentState.phase === 'WAITING' && activeBet === 0) {
+        ws.send(JSON.stringify({ type: 'BET', amount: betVal }));
+      } else if (currentState.phase === 'RUNNING' && activeBet > 0 && !hasCashedOut) {
+        ws.send(JSON.stringify({ type: 'CASHOUT' }));
+      }
+    }
+
+    function claimFreeCoins() {
+      ws.send(JSON.stringify({ type: 'CLAIM_FREE_COINS' }));
+    }
+
+    function updateUI() {
+      document.getElementById('coins').innerText = myCoins;
+      document.getElementById('refillBtn').style.display = (myCoins === 0 && activeBet === 0) ? 'inline-block' : 'none';
+
+      const histDiv = document.getElementById('history');
+      histDiv.innerHTML = currentState.history.map(h =>
+        `<span class="hist-pill" style="color:${h >= 2 ? '#4ade80' : '#f87171'}">${h.toFixed(2)}x</span>`
+      ).join('');
+
+      const btn = document.getElementById('actionBtn');
+      const betVal = Number(document.getElementById('betInput').value);
+
+      if (currentState.phase === 'WAITING') {
+        if (activeBet > 0) {
+          btn.className = 'btn-disabled';
+          btn.innerText = `BET LOCKED (${activeBet} 🪙)`;
+        } else {
+          btn.className = 'btn-bet';
+          btn.innerText = `BET ${betVal} COINS`;
+        }
+      } else if (currentState.phase === 'RUNNING') {
+        if (activeBet > 0 && !hasCashedOut) {
+          const liveWin = Math.floor(activeBet * currentState.multiplier);
+          btn.className = 'btn-cashout';
+          btn.innerText = `CASH OUT (${liveWin} 🪙)`;
+        } else {
+          btn.className = 'btn-disabled';
+          btn.innerText = hasCashedOut ? 'CASHED OUT!' : 'ROUND IN PROGRESS';
+        }
+      } else {
+        btn.className = 'btn-disabled';
+        btn.innerText = 'CRASHED!';
+      }
+    }
+
+    function drawCanvas() {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      // Draw flight curve during RUNNING phase
+      if (currentState.phase === 'RUNNING') {
+        const progress = Math.min((currentState.multiplier - 1) / 4, 1);
+        const endX = 60 + progress * 460;
+        const endY = 250 - progress * 190;
+
+        ctx.beginPath();
+        ctx.moveTo(40, 260);
+        ctx.quadraticCurveTo(endX * 0.5, 260, endX, endY);
+        ctx.strokeStyle = '#ef4444';
+        ctx.lineWidth = 4;
+        ctx.stroke();
+
+        // Plane icon
+        ctx.font = '28px Arial';
+        ctx.fillText('✈️', endX - 10, endY + 8);
+      }
+
+      // Center Multiplier / Status Text
+      ctx.textAlign = 'center';
+      if (currentState.phase === 'WAITING') {
+        ctx.fillStyle = '#94a3b8';
+        ctx.font = 'bold 26px system-ui';
+        ctx.fillText(`NEXT ROUND IN ${currentState.timeLeft}s`, 300, 145);
+      } else if (currentState.phase === 'RUNNING') {
+        ctx.fillStyle = '#ffffff';
+        ctx.font = '900 56px system-ui';
+        ctx.fillText(`${currentState.multiplier.toFixed(2)}x`, 300, 160);
+      } else {
+        ctx.fillStyle = '#ef4444';
+        ctx.font = '900 44px system-ui';
+        ctx.fillText(`FLEW AWAY @ ${currentState.multiplier.toFixed(2)}x`, 300, 155);
+      }
+    }
+
+    document.getElementById('betInput').addEventListener('input', updateUI);
+  </script>
+</body>
+</html>
