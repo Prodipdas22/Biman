@@ -1,7 +1,9 @@
 const WebSocket = require('ws');
 const crypto = require('crypto');
 
-const wss = new WebSocket.Server({ port: 8080 });
+const PORT = process.env.PORT || 8080;
+const wss = new WebSocket.Server({ port: PORT });
+
 
 // In-memory store (replace with PostgreSQL/Redis in production)
 const players = new Map(); // playerId -> { coins: 50, activeBet: 0, cashedOut: false }
